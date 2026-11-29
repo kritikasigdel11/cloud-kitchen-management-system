@@ -37,87 +37,99 @@ function Checkout() {
     });
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError("");
+  
+const handleSubmit = async (e) => {
+  e.preventDefault();
+  setError("");
 
-    if (!cart.length) {
-      setError("Your cart is empty.");
-      return;
-    }
+  if (!cart.length) {
+    setError("Your cart is empty.");
+    return;
+  }
 
-    if (
-      !customer.name.trim() ||
-      !customer.phone.trim() ||
-      !customer.address.trim() ||
-      !customer.city.trim()
-    ) {
-      setError("Please fill in all required delivery details.");
-      return;
-    }
+  if (
+    !customer.name.trim() ||
+    !customer.phone.trim() ||
+    !customer.address.trim() ||
+    !customer.city.trim()
+  ) {
+    setError("Please fill in all required delivery details.");
+    return;
+  }
 
-    const orderId = "CK" + Math.floor(100000 + Math.random() * 900000);
+  const token =
+    localStorage.getItem("access_token") ||
+    sessionStorage.getItem("access_token");
 
-    const order = {
-      id: orderId,
-      orderId,
+  if (!token) {
+    setError("Please log in before placing an order.");
+    return;
+  }
+
+  const orderId = "CK" + Math.floor(100000 + Math.random() * 900000);
+
+  const order = {
+    id: orderId,
+    orderId,
+    name: customer.name,
+    phone: customer.phone,
+    address: customer.address,
+    city: customer.city,
+    notes: customer.notes,
+    customer: {
       name: customer.name,
       phone: customer.phone,
-      address: customer.address,
-      city: customer.city,
-      notes: customer.notes,
-      customer: {
-        name: customer.name,
-        phone: customer.phone,
-      },
-      items: cart,
-      cart,
-      paymentMethod,
-      subtotal,
-      deliveryFee,
-      total,
-      status: "Pending",
-      createdAt: new Date().toISOString(),
-    };
-
-    try {
-      setLoading(true);
-
-      const response = await fetch("http://127.0.0.1:5000/api/orders", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(order),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Could not place your order.");
-      }
-
-      const existingOrders = JSON.parse(
-        localStorage.getItem("cloudKitchenOrders") || "[]"
-      );
-
-      existingOrders.push(order);
-
-      localStorage.setItem(
-        "cloudKitchenOrders",
-        JSON.stringify(existingOrders)
-      );
-
-      navigate("/order-success", {
-        state: { order },
-      });
-    } catch (err) {
-      console.error("Order error:", err);
-      setError(err.message || "Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    },
+    items: cart,
+    cart,
+    paymentMethod,
+    subtotal,
+    deliveryFee,
+    total,
+    status: "Pending",
+    createdAt: new Date().toISOString(),
   };
+
+  try {
+    setLoading(true);
+
+    const response = await fetch("http://127.0.0.1:5000/api/orders", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(order),
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Could not place your order.");
+    }
+
+    const existingOrders = JSON.parse(
+      localStorage.getItem("cloudKitchenOrders") || "[]"
+    );
+
+    existingOrders.push(order);
+
+    localStorage.setItem(
+      "cloudKitchenOrders",
+      JSON.stringify(existingOrders)
+    );
+
+    navigate("/order-success", {
+      state: { order },
+    });
+  } catch (err) {
+    console.error("Order error:", err);
+    setError(err.message || "Something went wrong. Please try again.");
+  } finally {
+    setLoading(false);
+  }
+};
+
 
   return (
     <div className="checkout-page">

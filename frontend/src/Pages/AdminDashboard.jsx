@@ -28,39 +28,43 @@ function AdminDashboard() {
     };
   };
 
-  // DEFAULT INVENTORY
   const defaultInventory = [
-    { id: 1, name: "Maida Flour", stock: 25, unit: "kg", reorderLevel: 5 },
-    { id: 2, name: "Chicken Meat", stock: 15, unit: "kg", reorderLevel: 4 },
-    { id: 3, name: "Cooking Oil", stock: 3, unit: "ltr", reorderLevel: 5 },
-    { id: 4, name: "Onions & Spices", stock: 10, unit: "kg", reorderLevel: 3 },
-    { id: 5, name: "Mozzarella Cheese", stock: 0, unit: "kg", reorderLevel: 2 },
-    { id: 6, name: "Basmati Rice", stock: 30, unit: "kg", reorderLevel: 6 },
-    { id: 7, name: "Coca-Cola Cans", stock: 45, unit: "pcs", reorderLevel: 10 },
-  ];
+  { id: 1, name: "Maida Flour", stock: 25, unit: "kg", reorderLevel: 5 },
+  { id: 2, name: "Vegetables", stock: 20, unit: "kg", reorderLevel: 5 },
+  { id: 3, name: "Chicken Meat", stock: 15, unit: "kg", reorderLevel: 4 },
+  { id: 4, name: "Cooking Oil", stock: 10, unit: "ltr", reorderLevel: 3 },
+  { id: 5, name: "Mozzarella Cheese", stock: 8, unit: "kg", reorderLevel: 2 },
+  { id: 6, name: "Basmati Rice", stock: 30, unit: "kg", reorderLevel: 6 },
+  { id: 7, name: "Noodles", stock: 15, unit: "kg", reorderLevel: 4 },
+  { id: 8, name: "Milk", stock: 20, unit: "ltr", reorderLevel: 5 },
+  { id: 9, name: "Coffee", stock: 5, unit: "kg", reorderLevel: 1 },
+  { id: 10, name: "Tea Leaves", stock: 3, unit: "kg", reorderLevel: 1 },
+  { id: 11, name: "Tapioca Pearls", stock: 5, unit: "kg", reorderLevel: 1 },
+  { id: 12, name: "Bread", stock: 40, unit: "pcs", reorderLevel: 10 },
+  { id: 13, name: "Potatoes", stock: 15, unit: "kg", reorderLevel: 4 },
+  { id: 14, name: "Fruits", stock: 15, unit: "kg", reorderLevel: 4 },
+  { id: 15, name: "Sugar", stock: 10, unit: "kg", reorderLevel: 3 },
+  { id: 16, name: "Spices", stock: 5, unit: "kg", reorderLevel: 1 },
+];
 
   // =====================================================
   // LOAD ORDERS FROM FLASK DATABASE
-  // =====================================================
+    const loadOrders = async () => {
+    try {
+      const response = await fetch("http://127.0.0.1:5000/api/orders", {
+        headers: getAuthHeaders(),
+      });
 
-  const loadOrders = async () => {
-  try {
-    const response = await fetch("http://127.0.0.1:5000/api/orders", {
-      headers: getAuthHeaders(),
-    });
+      const data = await response.json();
 
-    const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Could not load orders.");
+      }
 
-    if (!response.ok) {
-      throw new Error(data.error || "Could not load orders.");
-    }
+      if (!Array.isArray(data)) {
+        throw new Error("Invalid orders response from backend.");
+      }
 
-    if (!Array.isArray(data)) {
-      throw new Error("Invalid orders response from backend.");
-    }
-
-      // Convert backend order format into the format
-      // already used by the Admin Dashboard.
       const formattedOrders = data.map((order) => ({
         ...order,
         cart: Array.isArray(order.items) ? order.items : [],
@@ -74,71 +78,13 @@ function AdminDashboard() {
 
       setOrders(formattedOrders);
 
-      // Keep localStorage updated for other existing pages.
-      localStorage.setItem(
-        "cloudKitchenOrders",
-        JSON.stringify(formattedOrders)
-      );
     } catch (error) {
       console.error("Order loading error:", error);
-      alert("Could not load orders. Please check whether Flask is running.");
+      alert("Could not load orders: " + error.message);
     }
   };
-
-  // =====================================================
-  // LOAD DATA FROM BACKEND & LOCAL STORAGE
-  // =====================================================
-
-  useEffect(() => {
-    // Load orders from SQLite through Flask.
-    loadOrders();
-
-    // Load inventory from localStorage.
-    let savedInventory = [];
-
-    try {
-      const parsedInventory = JSON.parse(
-        localStorage.getItem("cloudKitchenInventory") || "[]"
-      );
-
-      savedInventory = Array.isArray(parsedInventory)
-        ? parsedInventory
-        : [];
-    } catch (error) {
-      console.error("Could not read saved inventory:", error);
-    }
-
-    if (savedInventory.length > 0) {
-      setInventoryItems(savedInventory);
-    } else {
-      setInventoryItems(defaultInventory);
-
-      localStorage.setItem(
-        "cloudKitchenInventory",
-        JSON.stringify(defaultInventory)
-      );
-    }
-
-    // Load menu items from Flask.
-    const loadMenu = async () => {
-      try {
-        const response = await fetch("http://127.0.0.1:5000/api/menu");
-
-        if (!response.ok) {
-          throw new Error("Could not load menu items.");
-        }
-
-        const data = await response.json();
-        setMenuItems(data);
-      } catch (error) {
-        console.error("Menu loading error:", error);
-        alert("Could not load menu. Please check whether Flask is running.");
-      }
-    };
-
-    loadMenu();
-  }, []);
-
+ 
+  
   // =====================================================
   // UPDATE ORDER STATUS IN DATABASE
   // =====================================================
@@ -395,62 +341,216 @@ function AdminDashboard() {
     }
   };
 
-  // =====================================================
+  
   // INVENTORY FUNCTIONS
-  // =====================================================
+ 
 
-  const addInventoryItem = () => {
-    const newItem = {
-      id: Date.now(),
-      name: "New Ingredient",
-      stock: 10,
-      unit: "kg",
-      reorderLevel: 3,
+  
+  // LOAD INVENTORY FROM DATABASE
+  const loadInventory = async () => {
+    try {
+      const response = await fetch(
+        "http://127.0.0.1:5000/api/admin/inventory",
+        {
+          method: "GET",
+          headers: getAuthHeaders(),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not load inventory.");
+      }
+
+      setInventoryItems(data);
+    } catch (error) {
+      console.error("Inventory loading error:", error);
+      alert(error.message);
+    }
+  };
+
+  // ADD NEW INVENTORY ITEM
+  
+ // ADD NEW INVENTORY ITEM
+  const addInventoryItem = async () => {
+    const name = window.prompt("Enter ingredient name:");
+    if (name === null) return;
+
+    if (!name.trim()) {
+      alert("Please enter an ingredient name.");
+      return;
+    }
+
+    const stockInput = window.prompt("Enter current stock:", "10");
+    if (stockInput === null) return;
+
+    const stock = Number(stockInput);
+
+    if (!Number.isFinite(stock) || stock < 0) {
+      alert("Please enter a valid stock amount.");
+      return;
+    }
+
+    const unit = window.prompt("Enter unit (kg, ltr, pcs, g, ml):", "kg");
+    if (unit === null) return;
+
+    if (!unit.trim()) {
+      alert("Please enter a unit.");
+      return;
+    }
+
+    const reorderInput = window.prompt("Enter reorder level:", "3");
+    if (reorderInput === null) return;
+
+    const reorderLevel = Number(reorderInput);
+
+    if (!Number.isFinite(reorderLevel) || reorderLevel < 0) {
+      alert("Please enter a valid reorder level.");
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        "http://127.0.0.1:5000/api/admin/inventory",
+        {
+          method: "POST",
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({
+            name: name.trim(),
+            stock,
+            unit: unit.trim(),
+            reorderLevel,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not add ingredient.");
+      }
+
+      setInventoryItems((previous) => [...previous, data.item]);
+
+      alert("Ingredient added successfully!");
+    } catch (error) {
+      console.error("Add inventory error:", error);
+      alert(error.message);
+    }
+  };
+
+  // ADD 16 DEFAULT INGREDIENTS
+const seedDefaultInventory = async () => {
+  try {
+    const response = await fetch(
+      "http://127.0.0.1:5000/api/admin/seed-inventory",
+      {
+        method: "POST",
+        headers: getAuthHeaders(),
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || data.error || "Could not add ingredients.");
+    }
+
+    alert(data.message);
+    await loadInventory();
+  } catch (error) {
+    console.error("Seed inventory error:", error);
+    alert(error.message);
+  }
+};
+
+
+  // DELETE INVENTORY ITEM
+  const deleteInventoryItem = async (id) => {
+    if (!window.confirm("Are you sure you want to delete this ingredient?")) {
+      return;
+    }
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:5000/api/admin/inventory/${id}`,
+        {
+          method: "DELETE",
+          headers: getAuthHeaders(),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not delete ingredient.");
+      }
+
+      setInventoryItems((previous) =>
+        previous.filter((item) => item.id !== id)
+      );
+
+      alert("Ingredient deleted successfully!");
+    } catch (error) {
+      console.error("Delete inventory error:", error);
+      alert(error.message);
+    }
+  };
+
+  // UPDATE INVENTORY ITEM
+  const updateInventoryItem = async (id, field, value) => {
+    const currentItem = inventoryItems.find((item) => item.id === id);
+
+    if (!currentItem) return;
+
+    const updatedItem = {
+      ...currentItem,
+      [field]:
+        field === "stock" || field === "reorderLevel"
+          ? Number(value)
+          : value,
     };
 
-    const updatedInventory = [...inventoryItems, newItem];
-
-    setInventoryItems(updatedInventory);
-
-    localStorage.setItem(
-      "cloudKitchenInventory",
-      JSON.stringify(updatedInventory)
+    setInventoryItems((previous) =>
+      previous.map((item) =>
+        item.id === id ? updatedItem : item
+      )
     );
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:5000/api/admin/inventory/${id}`,
+        {
+          method: "PUT",
+          headers: getAuthHeaders(true),
+          body: JSON.stringify({
+            name: updatedItem.name,
+            stock: updatedItem.stock,
+            unit: updatedItem.unit,
+            reorderLevel: updatedItem.reorderLevel,
+          }),
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Could not update ingredient.");
+      }
+
+      setInventoryItems((previous) =>
+        previous.map((item) =>
+          item.id === id ? data.item : item
+        )
+      );
+    } catch (error) {
+      console.error("Update inventory error:", error);
+      alert(error.message);
+      loadInventory();
+    }
   };
 
-  const deleteInventoryItem = (id) => {
-    const updatedInventory = inventoryItems.filter(
-      (item) => item.id !== id
-    );
-
-    setInventoryItems(updatedInventory);
-
-    localStorage.setItem(
-      "cloudKitchenInventory",
-      JSON.stringify(updatedInventory)
-    );
-  };
-
-  const updateInventoryItem = (id, field, value) => {
-    const updatedInventory = inventoryItems.map((item) =>
-      item.id === id
-        ? {
-            ...item,
-            [field]:
-              field === "stock" || field === "reorderLevel"
-                ? Number(value)
-                : value,
-          }
-        : item
-    );
-
-    setInventoryItems(updatedInventory);
-
-    localStorage.setItem(
-      "cloudKitchenInventory",
-      JSON.stringify(updatedInventory)
-    );
-  };
 
   // =====================================================
   // STATISTICS & ANALYTICS
@@ -931,16 +1031,29 @@ function AdminDashboard() {
         </div>
       </div>
 
-      <div className="menu-admin-top">
-        <div>
-          <h2>Raw Ingredients & Stock</h2>
-          <p>Edit stock levels, units, and reorder levels below.</p>
-        </div>
+      
+<div className="menu-admin-top">
+  <div>
+    <h2>Raw Ingredients & Stock</h2>
+    <p>Edit stock levels, units, and reorder levels below.</p>
+  </div>
 
-        <button className="add-menu-btn" onClick={addInventoryItem}>
-          ➕ Add Ingredient
-        </button>
-      </div>
+  <div style={{ display: "flex", gap: "10px" }}>
+    <button
+      className="add-menu-btn"
+      onClick={seedDefaultInventory}
+    >
+      📦 Add 16 Default Ingredients
+    </button>
+
+    <button
+      className="add-menu-btn"
+      onClick={addInventoryItem}
+    >
+      ➕ Add Ingredient
+    </button>
+  </div>
+</div>
 
       {inventoryItems.length === 0 ? (
         <div className="empty-state">
@@ -1217,6 +1330,39 @@ function AdminDashboard() {
       </div>
     );
   };
+
+  // =====================================================
+  // LOAD DATA FROM FLASK DATABASE WHEN DASHBOARD OPENS
+  // =====================================================
+
+  useEffect(() => {
+    // Load customer orders from Flask
+    loadOrders();
+
+    // Load inventory items from Flask and SQLite
+    loadInventory();
+
+    // Load menu items from Flask
+    const loadMenu = async () => {
+      try {
+        const response = await fetch(
+          "http://127.0.0.1:5000/api/menu"
+        );
+
+        if (!response.ok) {
+          throw new Error("Could not load menu items.");
+        }
+
+        const data = await response.json();
+        setMenuItems(data);
+      } catch (error) {
+        console.error("Menu loading error:", error);
+        alert("Could not load menu. Please check whether Flask is running.");
+      }
+    };
+
+    loadMenu();
+  }, []);
 
   // =====================================================
   // CONTENT ROUTER

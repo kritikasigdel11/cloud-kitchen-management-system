@@ -65,14 +65,25 @@ function App() {
 
         <Route path="/register" element={<Register />} />
 
-        {/* CHECKOUT */}
-        <Route path="/checkout" element={<Checkout />} />
+        {/* CHECKOUT - CUSTOMER ONLY */}
+<Route
+  path="/checkout"
+  element={
+    <ProtectedRoute allowedRoles={["customer"]}>
+      <Checkout />
+    </ProtectedRoute>
+  }
+/>
 
-        {/* ORDER SUCCESS */}
-        <Route
-          path="/order-success"
-          element={<OrderSuccess />}
-        />
+{/* ORDER SUCCESS - CUSTOMER ONLY */}
+<Route
+  path="/order-success"
+  element={
+    <ProtectedRoute allowedRoles={["customer"]}>
+      <OrderSuccess />
+    </ProtectedRoute>
+  }
+/>
 
         {/* ADMIN DASHBOARD */}
         <Route

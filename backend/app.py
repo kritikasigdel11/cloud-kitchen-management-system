@@ -16,6 +16,7 @@ app = Flask(__name__)
 CORS(app, origins=[
     "http://localhost:5173",
     "http://localhost:5174"
+    "http://localhost:5175"
 ])
 
 app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///cloudkitchen.db"
@@ -75,11 +76,32 @@ class MenuItem(db.Model):
             "image": self.image,
             "is_available": self.is_available
         }
+        
+       
+# INVENTORY MODEL
 
 
-# =========================
-# AUTHENTICATION HELPERS
-# =========================
+class InventoryItem(db.Model):
+    __tablename__ = "inventory_items"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    stock = db.Column(db.Float, nullable=False, default=0)
+    unit = db.Column(db.String(20), nullable=False)
+    reorder_level = db.Column(db.Float, nullable=False, default=0)
+
+    def to_dict(self):
+        return {
+            "id": self.id,
+            "name": self.name,
+            "stock": self.stock,
+            "unit": self.unit,
+            "reorderLevel": self.reorder_level,
+            "isLowStock": self.stock <= self.reorder_level
+        }
+
+
+
 
 # =========================
 # ORDER DATABASE MODEL
@@ -675,11 +697,222 @@ def seed_menu():
 with app.app_context():
     db.create_all()
 
+
+# =========================
+# INVENTORY API (ADMIN ONLY)
+# =========================
+
+# GET ALL INVENTORY ITEMS
+@app.route("/api/admin/inventory", methods=["GET"])
+@token_required
+@role_required("admin")
+def get_inventory():
+
+    items = InventoryItem.query.order_by(InventoryItem.id).all()
+
+    return jsonify([item.to_dict() for item in items]), 200
+
+
+# ADD INVENTORY ITEM
+@app.route("/api/admin/inventory", methods=["POST"])
+@token_required
+@role_required("admin")
+def add_inventory_item():
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Please send valid JSON data."}), 400
+
+    name = data.get("name")
+    unit = data.get("unit")
+
+    if not isinstance(name, str) or not name.strip():
+        return jsonify({"error": "Ingredient name is required."}), 400
+
+    if not isinstance(unit, str) or not unit.strip():
+        return jsonify({"error": "Unit is required."}), 400
+
+    try:
+        stock = float(data.get("stock", 0))
+        reorder_level = float(data.get("reorderLevel", 0))
+
+        if stock < 0 or reorder_level < 0:
+            raise ValueError
+
+    except (TypeError, ValueError):
+        return jsonify({"error": "Stock and reorder level must be non-negative numbers."}), 400
+
+    item = InventoryItem(
+        name=name.strip(),
+        stock=stock,
+        unit=unit.strip(),
+        reorder_level=reorder_level
+    )
+
+    try:
+        db.session.add(item)
+        db.session.commit()
+
+        return jsonify({
+            "message": "Inventory item added successfully!",
+            "item": item.to_dict()
+        }), 201
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not add inventory item")
+        return jsonify({"error": "Could not add inventory item."}), 500
+
+
+# =========================
+# UPDATE INVENTORY ITEM (ADMIN ONLY)
+# =========================
+
+@app.route("/api/admin/inventory/<int:item_id>", methods=["PUT"])
+@token_required
+@role_required("admin")
+def update_inventory_item(item_id):
+
+    item = db.session.get(InventoryItem, item_id)
+
+    if item is None:
+        return jsonify({"error": "Inventory item not found."}), 404
+
+    data = request.get_json(silent=True)
+
+    if not isinstance(data, dict):
+        return jsonify({"error": "Please send valid JSON data."}), 400
+
+    if "name" in data:
+        if not isinstance(data["name"], str) or not data["name"].strip():
+            return jsonify({"error": "Ingredient name cannot be empty."}), 400
+        item.name = data["name"].strip()
+
+    if "unit" in data:
+        if not isinstance(data["unit"], str) or not data["unit"].strip():
+            return jsonify({"error": "Unit cannot be empty."}), 400
+        item.unit = data["unit"].strip()
+
+    try:
+        if "stock" in data:
+            stock = float(data["stock"])
+            if stock < 0:
+                raise ValueError
+            item.stock = stock
+
+        if "reorderLevel" in data:
+            reorder_level = float(data["reorderLevel"])
+            if reorder_level < 0:
+                raise ValueError
+            item.reorder_level = reorder_level
+
+    except (TypeError, ValueError):
+        return jsonify({
+            "error": "Stock and reorder level must be non-negative numbers."
+        }), 400
+
+    try:
+        db.session.commit()
+
+        return jsonify({
+            "message": "Inventory item updated successfully!",
+            "item": item.to_dict()
+        }), 200
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not update inventory item")
+        return jsonify({"error": "Could not update inventory item."}), 500
+
+
+# =========================
+# DELETE INVENTORY ITEM (ADMIN ONLY)
+# =========================
+
+@app.route("/api/admin/inventory/<int:item_id>", methods=["DELETE"])
+@token_required
+@role_required("admin")
+def delete_inventory_item(item_id):
+
+    item = db.session.get(InventoryItem, item_id)
+
+    if item is None:
+        return jsonify({"error": "Inventory item not found."}), 404
+
+    try:
+        db.session.delete(item)
+        db.session.commit()
+
+        return jsonify({
+            "message": "Inventory item deleted successfully!"
+        }), 200
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not delete inventory item")
+        return jsonify({"error": "Could not delete inventory item."}), 500
+
+
+# =========================
+# SEED DEFAULT INVENTORY (ADMIN ONLY)
+# Adds the 16 starter ingredients once.
+# =========================
+
+@app.route("/api/admin/seed-inventory", methods=["POST"])
+@token_required
+@role_required("admin")
+def seed_inventory():
+
+    if InventoryItem.query.first():
+        return jsonify({
+            "message": "Inventory items already exist. No duplicates added."
+        }), 409
+
+    ingredients = [
+        {"name": "Maida Flour", "stock": 25, "unit": "kg", "reorder_level": 5},
+        {"name": "Vegetables", "stock": 20, "unit": "kg", "reorder_level": 5},
+        {"name": "Chicken Meat", "stock": 15, "unit": "kg", "reorder_level": 4},
+        {"name": "Cooking Oil", "stock": 10, "unit": "ltr", "reorder_level": 3},
+        {"name": "Mozzarella Cheese", "stock": 8, "unit": "kg", "reorder_level": 2},
+        {"name": "Basmati Rice", "stock": 30, "unit": "kg", "reorder_level": 6},
+        {"name": "Noodles", "stock": 15, "unit": "kg", "reorder_level": 4},
+        {"name": "Milk", "stock": 20, "unit": "ltr", "reorder_level": 5},
+        {"name": "Coffee", "stock": 5, "unit": "kg", "reorder_level": 1},
+        {"name": "Tea Leaves", "stock": 3, "unit": "kg", "reorder_level": 1},
+        {"name": "Tapioca Pearls", "stock": 5, "unit": "kg", "reorder_level": 1},
+        {"name": "Bread", "stock": 40, "unit": "pcs", "reorder_level": 10},
+        {"name": "Potatoes", "stock": 15, "unit": "kg", "reorder_level": 4},
+        {"name": "Fruits", "stock": 15, "unit": "kg", "reorder_level": 4},
+        {"name": "Sugar", "stock": 10, "unit": "kg", "reorder_level": 3},
+        {"name": "Spices", "stock": 5, "unit": "kg", "reorder_level": 1}
+    ]
+
+    try:
+        for ingredient in ingredients:
+            db.session.add(InventoryItem(**ingredient))
+
+        db.session.commit()
+
+        return jsonify({
+            "message": "Default inventory added successfully!",
+            "count": len(ingredients)
+        }), 201
+
+    except Exception:
+        db.session.rollback()
+        app.logger.exception("Could not seed inventory")
+        return jsonify({"error": "Could not add default inventory."}), 500
+
+
+
 # =========================
 # CREATE CUSTOMER ORDER API
 # =========================
 
 @app.route("/api/orders", methods=["POST"])
+@token_required
+
 def create_order():
     try:
         data = request.get_json()
@@ -689,12 +922,45 @@ def create_order():
 
         required_fields = [
             "orderId", "name", "phone", "address",
-            "paymentMethod", "subtotal", "total", "items"
+            "paymentMethod", "items"
         ]
 
         for field in required_fields:
             if field not in data:
                 return jsonify({"error": f"Missing field: {field}"}), 400
+
+        if not isinstance(data["items"], list) or not data["items"]:
+            return jsonify({"error": "Please add items to your order."}), 400
+
+        order_items = []
+        calculated_subtotal = 0
+
+        for item in data["items"]:
+            menu_item_id = int(item["id"])
+            quantity = int(item["quantity"])
+
+            if quantity < 1:
+                return jsonify({"error": "Invalid item quantity."}), 400
+
+            menu_item = db.session.get(MenuItem, menu_item_id)
+
+            if menu_item is None or not menu_item.is_available:
+                return jsonify({
+                    "error": "One or more food items are unavailable."
+                }), 400
+
+            actual_price = float(menu_item.price)
+            calculated_subtotal += actual_price * quantity
+
+            order_items.append({
+                "menu_item_id": menu_item.id,
+                "item_name": menu_item.name,
+                "quantity": quantity,
+                "price": actual_price
+            })
+
+        delivery_fee = 50 if calculated_subtotal > 0 else 0
+        calculated_total = calculated_subtotal + delivery_fee
 
         order = Order(
             order_id=data["orderId"],
@@ -704,22 +970,22 @@ def create_order():
             city=data.get("city", ""),
             notes=data.get("notes", ""),
             payment_method=data["paymentMethod"],
-            subtotal=float(data["subtotal"]),
-            delivery_fee=float(data.get("deliveryFee", 0)),
-            total=float(data["total"]),
+            subtotal=calculated_subtotal,
+            delivery_fee=delivery_fee,
+            total=calculated_total,
             status="Pending"
         )
 
         db.session.add(order)
         db.session.flush()
 
-        for item in data["items"]:
+        for item in order_items:
             order_item = OrderItem(
                 order_id=order.id,
-                menu_item_id=item.get("id"),
-                item_name=item["name"],
-                quantity=int(item["quantity"]),
-                price=float(item["price"])
+                menu_item_id=item["menu_item_id"],
+                item_name=item["item_name"],
+                quantity=item["quantity"],
+                price=item["price"]
             )
             db.session.add(order_item)
 
@@ -728,19 +994,24 @@ def create_order():
         return jsonify({
             "message": "Order placed successfully",
             "orderId": order.order_id,
-            "status": order.status
+            "status": order.status,
+            "subtotal": calculated_subtotal,
+            "deliveryFee": delivery_fee,
+            "total": calculated_total
         }), 201
 
-    except Exception as e:
+    except (ValueError, TypeError, KeyError):
         db.session.rollback()
-        return jsonify({"error": str(e)}), 500
-    # =========================
-# GET ALL ORDERS
-# =========================
+        return jsonify({"error": "Invalid order information."}), 400
 
-# =========================
+    except Exception:
+        db.session.rollback()
+        return jsonify({"error": "Could not place your order."}), 500
+
+
+
 # GET ALL ORDERS (STAFF ONLY)
-# =========================
+
 
 @app.route("/api/orders", methods=["GET"])
 @token_required
@@ -885,9 +1156,6 @@ def update_order_status(order_id):
         return jsonify({"error": "Could not update order status."}), 500
 
 
-# =========================
-# DELETE ORDER
-# =========================
 
 # =========================
 # DELETE ORDER (ADMIN ONLY)
